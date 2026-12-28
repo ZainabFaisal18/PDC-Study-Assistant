@@ -81,7 +81,7 @@ if st.button("Ask AI", type="primary"):
                 contents.append(prompt)
 
                 response = client.models.generate_content(
-                    model="gemini-3.8-flash",
+                   model="gemini-helium",
                     contents=contents
                 )
 
