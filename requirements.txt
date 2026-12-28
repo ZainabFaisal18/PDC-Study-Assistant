@@ -1,0 +1,6 @@
+streamlit
+requests
+numpy
+faiss-cpu
+pypdf
+scikit-learn
