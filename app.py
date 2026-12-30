@@ -237,6 +237,30 @@ hr {
 .loading-card p {
     color: #668092;
 }
+/* User question text */
+[data-testid="stChatMessage"]:has([data-testid="chatAvatarIcon-user"]) {
+    color: #000000 !important;
+}
+
+/* AI answer text */
+[data-testid="stChatMessage"]:has([data-testid="chatAvatarIcon-assistant"]) {
+    color: #000000 !important;
+}
+
+/* All text inside chat messages */
+[data-testid="stChatMessage"] p,
+[data-testid="stChatMessage"] span,
+[data-testid="stChatMessage"] li,
+[data-testid="stChatMessage"] strong {
+    color: #000000 !important;
+}
+
+/* Markdown headings inside answers */
+[data-testid="stChatMessage"] h1,
+[data-testid="stChatMessage"] h2,
+[data-testid="stChatMessage"] h3 {
+    color: #000000 !important;
+}
 
 </style>
 """, unsafe_allow_html=True)
