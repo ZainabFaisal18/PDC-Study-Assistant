@@ -207,6 +207,36 @@ hr {
     padding: 14px;
     margin-bottom: 12px;
 }
+/* Loading screen */
+[data-testid="stSpinner"] {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    width: 100%;
+}
+
+[data-testid="stSpinner"] > div {
+    margin: 0 auto;
+}
+
+.loading-card {
+    background: white;
+    border: 1px solid #E2EBF0;
+    border-radius: 16px;
+    padding: 30px;
+    text-align: center;
+    max-width: 650px;
+    margin: 40px auto;
+    box-shadow: 0 4px 15px rgba(24,59,86,0.05);
+}
+
+.loading-card h3 {
+    color: #183B56;
+}
+
+.loading-card p {
+    color: #668092;
+}
 
 </style>
 """, unsafe_allow_html=True)
@@ -765,25 +795,45 @@ except Exception:
 
 file_signature = get_file_signature()
 
-with st.spinner(
-    "Preparing your PDC lecture database..."
-):
+loading_placeholder = st.empty()
 
-    try:
+with loading_placeholder.container():
 
-        collection, chunk_count = build_knowledge_base(
-            api_key,
-            file_signature
-        )
+    st.markdown("""
+    <div class="loading-card">
+        <div style="font-size:40px;">📚</div>
+        <h3>Preparing Your Study Assistant</h3>
+        <p>
+            Loading lecture materials and preparing
+            your AI-powered knowledge database.
+        </p>
+    </div>
+    """, unsafe_allow_html=True)
 
-    except Exception as error:
+    progress = st.progress(10)
 
-        st.error(
-            f"Could not prepare lecture database: {error}"
-        )
+try:
 
-        st.stop()
+    progress.progress(30)
 
+    collection, chunk_count = build_knowledge_base(
+        api_key,
+        file_signature
+    )
+
+    progress.progress(100)
+
+except Exception as error:
+
+    loading_placeholder.empty()
+
+    st.error(
+        f"Could not prepare lecture database: {error}"
+    )
+
+    st.stop()
+
+loading_placeholder.empty()
 
 if collection is None:
 
