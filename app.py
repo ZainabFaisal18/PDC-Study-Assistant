@@ -261,6 +261,18 @@ hr {
 [data-testid="stChatMessage"] h3 {
     color: #000000 !important;
 }
+/* Text while typing in chat input */
+[data-testid="stChatInput"] textarea {
+    color: #000000 !important;
+    -webkit-text-fill-color: #000000 !important;
+    caret-color: #000000 !important;
+}
+
+/* Placeholder text */
+[data-testid="stChatInput"] textarea::placeholder {
+    color: #777777 !important;
+    -webkit-text-fill-color: #777777 !important;
+}
 
 </style>
 """, unsafe_allow_html=True)
