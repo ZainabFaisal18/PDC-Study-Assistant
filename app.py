@@ -9,6 +9,7 @@ from google.genai import types
 from pptx import Presentation
 from pypdf import PdfReader
 
+
 # ---------------- APP SETTINGS ----------------
 
 st.set_page_config(
@@ -24,7 +25,12 @@ BASE_DIR = Path(__file__).parent
 KNOWLEDGE_DIR = BASE_DIR / "knowledge_base"
 CHROMA_DIR = BASE_DIR / "chroma_db"
 
-CHAT_MODEL = "gemini-helium"
+CHAT_MODELS = [
+    "gemini-helium",
+    "gemini-3.8-flash",
+    "gemini-3.5-flash-lite"
+]
+
 EMBEDDING_MODEL = "gemini-embedding-001"
 EMBEDDING_DIMENSIONS = 768
 
@@ -40,33 +46,65 @@ def get_client(api_key):
     return genai.Client(api_key=api_key)
 
 
+# ---------------- GEMINI ANSWER WITH FALLBACK ----------------
+
+def generate_answer(client, prompt):
+
+    last_error = None
+
+    for model in CHAT_MODELS:
+        try:
+            response = client.models.generate_content(
+                model=model,
+                contents=prompt
+            )
+
+            if response.text:
+                return response.text, model
+
+        except Exception as error:
+            last_error = error
+            continue
+
+    raise RuntimeError(
+        f"All Gemini models failed. Last error: {last_error}"
+    )
+
+
 # ---------------- READ POWERPOINT FILES ----------------
 
 def extract_pptx(path):
+
     presentation = Presentation(str(path))
     documents = []
 
     for slide_number, slide in enumerate(
         presentation.slides, start=1
     ):
+
         slide_text = []
 
         for shape in slide.shapes:
 
             if getattr(shape, "has_text_frame", False):
                 text = shape.text.strip()
+
                 if text:
                     slide_text.append(text)
 
             if getattr(shape, "has_table", False):
+
                 for row in shape.table.rows:
+
                     cells = [
                         cell.text.strip()
                         for cell in row.cells
                     ]
+
                     row_text = " | ".join(
                         cell for cell in cells if cell
                     )
+
                     if row_text:
                         slide_text.append(row_text)
 
@@ -84,12 +122,14 @@ def extract_pptx(path):
 # ---------------- READ PDF FILES ----------------
 
 def extract_pdf(path):
+
     reader = PdfReader(str(path))
     documents = []
 
     for page_number, page in enumerate(
         reader.pages, start=1
     ):
+
         page_text = (page.extract_text() or "").strip()
 
         if page_text:
@@ -106,8 +146,10 @@ def extract_pdf(path):
 # ---------------- LOAD STUDY MATERIAL ----------------
 
 def load_documents():
+
     KNOWLEDGE_DIR.mkdir(
-        parents=True, exist_ok=True
+        parents=True,
+        exist_ok=True
     )
 
     documents = []
@@ -126,15 +168,18 @@ def load_documents():
 # ---------------- TEXT CHUNKING ----------------
 
 def split_text(text):
+
     text = " ".join(text.split())
 
     chunks = []
     start = 0
 
     while start < len(text):
+
         end = min(start + CHUNK_SIZE, len(text))
 
         if end < len(text):
+
             boundary = text.rfind(" ", start, end)
 
             if boundary > start + CHUNK_SIZE // 2:
@@ -159,9 +204,11 @@ def split_text(text):
 # ---------------- GEMINI EMBEDDINGS ----------------
 
 def create_embeddings(client, texts, task_type):
+
     vectors = []
 
     for start in range(0, len(texts), 80):
+
         batch = texts[start:start + 80]
 
         response = client.models.embed_content(
@@ -174,7 +221,8 @@ def create_embeddings(client, texts, task_type):
         )
 
         vectors.extend([
-            item.values for item in response.embeddings
+            item.values
+            for item in response.embeddings
         ])
 
     return vectors
@@ -183,8 +231,10 @@ def create_embeddings(client, texts, task_type):
 # ---------------- CHECK FILE CHANGES ----------------
 
 def get_file_signature():
+
     KNOWLEDGE_DIR.mkdir(
-        parents=True, exist_ok=True
+        parents=True,
+        exist_ok=True
     )
 
     digest = hashlib.sha256()
@@ -194,8 +244,11 @@ def get_file_signature():
         if path.is_file() and path.suffix.lower() in (
             ".pptx", ".pdf"
         ):
+
             digest.update(path.name.encode())
-            digest.update(str(path.stat().st_size).encode())
+            digest.update(
+                str(path.stat().st_size).encode()
+            )
             digest.update(
                 str(path.stat().st_mtime_ns).encode()
             )
@@ -209,6 +262,7 @@ def get_file_signature():
 def build_knowledge_base(api_key, file_signature):
 
     client = get_client(api_key)
+
     documents = load_documents()
 
     chunks = []
@@ -219,6 +273,7 @@ def build_knowledge_base(api_key, file_signature):
         text_chunks = split_text(document["text"])
 
         for chunk in text_chunks:
+
             chunks.append(chunk)
 
             metadatas.append({
@@ -253,7 +308,8 @@ def build_knowledge_base(api_key, file_signature):
     )
 
     ids = [
-        f"chunk-{i}" for i in range(len(chunks))
+        f"chunk-{i}"
+        for i in range(len(chunks))
     ]
 
     collection.add(
@@ -272,13 +328,16 @@ st.divider()
 st.subheader("💬 Ask Your Question")
 
 try:
+
     api_key = st.secrets["GOOGLE_API_KEY"]
 
 except Exception:
+
     st.error(
         "Gemini API key missing. Add GOOGLE_API_KEY "
         "in Streamlit Cloud → App settings → Secrets."
     )
+
     st.stop()
 
 
@@ -289,24 +348,30 @@ file_signature = get_file_signature()
 with st.spinner(
     "Preparing your PDC lecture database..."
 ):
+
     try:
+
         collection, chunk_count = build_knowledge_base(
             api_key,
             file_signature
         )
 
     except Exception as error:
+
         st.error(
             f"Could not prepare lecture database: {error}"
         )
+
         st.stop()
 
 
 if collection is None:
+
     st.warning(
-        "No lecture files found. Upload PPTX or PDF files "
+        "No lecture files found. Add PPTX or PDF files "
         "inside the knowledge_base folder."
     )
+
     st.stop()
 
 
@@ -335,10 +400,13 @@ question = st.text_input(
 if st.button("Ask AI", type="primary"):
 
     if not question.strip():
+
         st.warning("Please enter your question.")
 
     else:
+
         try:
+
             with st.spinner(
                 "Searching lectures and generating your answer..."
             ):
@@ -370,9 +438,11 @@ if st.button("Ask AI", type="primary"):
                 )
 
                 if not retrieved_docs:
+
                     st.warning(
                         "No relevant information found."
                     )
+
                     st.stop()
 
                 context_parts = []
@@ -431,18 +501,18 @@ STUDENT QUESTION:
 {question.strip()}
 """
 
-                response = client.models.generate_content(
-                    model=CHAT_MODEL,
-                    contents=prompt
+                answer, used_model = generate_answer(
+                    client,
+                    prompt
                 )
-
-                answer = response.text
 
             st.success("Answer generated successfully!")
 
             st.markdown("### 📖 AI Answer")
-            st.write(
-                answer or "No text answer was returned."
+            st.write(answer)
+
+            st.caption(
+                f"Gemini Model: {used_model}"
             )
 
             with st.expander("📌 Sources Used"):
@@ -451,6 +521,7 @@ STUDENT QUESTION:
                     st.write(f"• {source}")
 
         except Exception as error:
+
             st.error(
                 f"Something went wrong: {error}"
             )
