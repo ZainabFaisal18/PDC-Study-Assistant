@@ -1,4 +1,4 @@
-```python
+
 import hashlib
 from pathlib import Path
 
