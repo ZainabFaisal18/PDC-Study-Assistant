@@ -1233,4 +1233,4 @@ st.markdown("""
     Designed for smarter learning 📘
 </div>
 """, unsafe_allow_html=True)
-```
+
