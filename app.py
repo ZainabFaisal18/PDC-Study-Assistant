@@ -1,5 +1,5 @@
-
 import hashlib
+import time
 from pathlib import Path
 
 import chromadb
@@ -46,20 +46,17 @@ COLLECTION_NAME = "pdc_lectures"
 st.markdown("""
 <style>
 
-/* Main page */
 .stApp {
     background-color: #F5F8FA;
     color: #183B56;
 }
 
-/* Main content width */
 .block-container {
     padding-top: 2rem;
     padding-bottom: 2rem;
     max-width: 1450px;
 }
 
-/* Sidebar */
 [data-testid="stSidebar"] {
     background: #183B56;
     border-right: 1px solid #244D68;
@@ -73,20 +70,17 @@ st.markdown("""
     color: #DCEAF0;
 }
 
-/* Sidebar radio navigation */
 [data-testid="stSidebar"] .stRadio label {
     color: #FFFFFF !important;
     font-size: 15px;
     padding: 5px 0;
 }
 
-/* Headings */
 h1, h2, h3 {
     color: #183B56 !important;
     font-weight: 700 !important;
 }
 
-/* Buttons */
 .stButton > button {
     background: #159A91;
     color: white;
@@ -103,7 +97,6 @@ h1, h2, h3 {
     border: none;
 }
 
-/* Input fields */
 .stTextInput input,
 .stTextArea textarea {
     border-radius: 10px;
@@ -111,21 +104,18 @@ h1, h2, h3 {
     background: #FFFFFF;
 }
 
-/* Chat input */
 [data-testid="stChatInput"] {
     background: white;
     border: 1px solid #D5E1E8;
     border-radius: 14px;
 }
 
-/* Expanders */
 [data-testid="stExpander"] {
     background: #FFFFFF;
     border: 1px solid #E1EAF0;
     border-radius: 12px;
 }
 
-/* Metric cards */
 [data-testid="stMetric"] {
     background: #FFFFFF;
     border: 1px solid #E2EBF0;
@@ -143,12 +133,10 @@ h1, h2, h3 {
     font-weight: 700;
 }
 
-/* Horizontal divider */
 hr {
     border-color: #E1EAF0;
 }
 
-/* Hero section */
 .hero-card {
     background: linear-gradient(120deg, #183B56, #159A91);
     padding: 32px;
@@ -169,7 +157,6 @@ hr {
     margin-bottom: 0;
 }
 
-/* Section cards */
 .info-card {
     background: #FFFFFF;
     border: 1px solid #E2EBF0;
@@ -189,7 +176,6 @@ hr {
     font-size: 14px;
 }
 
-/* Small labels */
 .small-label {
     color: #159A91;
     font-weight: 700;
@@ -198,7 +184,6 @@ hr {
     text-transform: uppercase;
 }
 
-/* File cards */
 .file-card {
     background: white;
     border: 1px solid #E2EBF0;
@@ -208,7 +193,6 @@ hr {
     color: #183B56;
 }
 
-/* Footer */
 .footer-text {
     text-align: center;
     color: #8296A4;
@@ -216,7 +200,6 @@ hr {
     padding-top: 20px;
 }
 
-/* Chat messages */
 [data-testid="stChatMessage"] {
     background: #FFFFFF;
     border: 1px solid #E7EEF2;
@@ -258,7 +241,9 @@ def generate_answer(client, prompt):
     last_error = None
 
     for model in CHAT_MODELS:
+
         try:
+
             response = client.models.generate_content(
                 model=model,
                 contents=prompt
@@ -268,6 +253,7 @@ def generate_answer(client, prompt):
                 return response.text, model
 
         except Exception as error:
+
             last_error = error
             continue
 
@@ -294,6 +280,7 @@ def extract_pptx(path):
         for shape in slide.shapes:
 
             if getattr(shape, "has_text_frame", False):
+
                 text = shape.text.strip()
 
                 if text:
@@ -316,6 +303,7 @@ def extract_pptx(path):
                         slide_text.append(row_text)
 
         if slide_text:
+
             documents.append({
                 "text": "\n".join(slide_text),
                 "source": path.name,
@@ -342,6 +330,7 @@ def extract_pdf(path):
         page_text = (page.extract_text() or "").strip()
 
         if page_text:
+
             documents.append({
                 "text": page_text,
                 "source": path.name,
@@ -415,30 +404,69 @@ def split_text(text):
 
 
 # =========================================================
-# GEMINI EMBEDDINGS
+# GEMINI EMBEDDINGS WITH AUTOMATIC RETRY
 # =========================================================
 
 def create_embeddings(client, texts, task_type):
 
     vectors = []
 
-    for start in range(0, len(texts), 80):
+    batch_size = 80
+    max_attempts = 4
 
-        batch = texts[start:start + 80]
+    for start in range(0, len(texts), batch_size):
 
-        response = client.models.embed_content(
-            model=EMBEDDING_MODEL,
-            contents=batch,
-            config=types.EmbedContentConfig(
-                task_type=task_type,
-                output_dimensionality=EMBEDDING_DIMENSIONS
-            )
-        )
+        batch = texts[start:start + batch_size]
 
-        vectors.extend([
-            item.values
-            for item in response.embeddings
-        ])
+        for attempt in range(max_attempts):
+
+            try:
+
+                response = client.models.embed_content(
+                    model=EMBEDDING_MODEL,
+                    contents=batch,
+                    config=types.EmbedContentConfig(
+                        task_type=task_type,
+                        output_dimensionality=EMBEDDING_DIMENSIONS
+                    )
+                )
+
+                if not response.embeddings:
+                    raise RuntimeError(
+                        "Gemini returned empty embeddings."
+                    )
+
+                vectors.extend([
+                    item.values
+                    for item in response.embeddings
+                ])
+
+                break
+
+            except Exception as error:
+
+                error_message = str(error).lower()
+
+                is_rate_limit = (
+                    "429" in error_message
+                    or "resource_exhausted" in error_message
+                    or "quota" in error_message
+                )
+
+                if is_rate_limit:
+
+                    if attempt == max_attempts - 1:
+                        raise
+
+                    wait_time = 60
+
+                    time.sleep(wait_time)
+
+                else:
+                    raise
+
+        # Keep requests below the free-tier rate limit.
+        time.sleep(1.2)
 
     return vectors
 
@@ -463,9 +491,11 @@ def get_file_signature():
         ):
 
             digest.update(path.name.encode())
+
             digest.update(
                 str(path.stat().st_size).encode()
             )
+
             digest.update(
                 str(path.stat().st_mtime_ns).encode()
             )
@@ -515,9 +545,11 @@ def build_knowledge_base(api_key, file_signature):
     )
 
     try:
+
         chroma_client.delete_collection(
             COLLECTION_NAME
         )
+
     except Exception:
         pass
 
@@ -574,6 +606,7 @@ def process_question(question, api_key, collection, chunk_count):
     )
 
     if not retrieved_docs:
+
         return (
             "I could not find relevant information "
             "in the available PDC lectures.",
@@ -808,6 +841,7 @@ if st.session_state.navigation == "Dashboard":
     col1, col2, col3 = st.columns(3)
 
     with col1:
+
         st.metric(
             "Study Materials",
             len(study_files),
@@ -815,6 +849,7 @@ if st.session_state.navigation == "Dashboard":
         )
 
     with col2:
+
         st.metric(
             "Indexed Sections",
             chunk_count,
@@ -822,6 +857,7 @@ if st.session_state.navigation == "Dashboard":
         )
 
     with col3:
+
         st.metric(
             "PPT / PDF Files",
             f"{ppt_count} / {pdf_count}"
@@ -852,6 +888,7 @@ if st.session_state.navigation == "Dashboard":
             key="dashboard_chat",
             use_container_width=True
         ):
+
             st.session_state.navigation = "Ask AI"
             st.rerun()
 
@@ -873,6 +910,7 @@ if st.session_state.navigation == "Dashboard":
             key="dashboard_materials",
             use_container_width=True
         ):
+
             st.session_state.navigation = "Study Materials"
             st.rerun()
 
@@ -903,6 +941,7 @@ if st.session_state.navigation == "Dashboard":
             )
 
     else:
+
         st.info("No study materials available yet.")
 
 
@@ -973,6 +1012,7 @@ elif st.session_state.navigation == "Ask AI":
                     st.rerun()
 
     # Display previous chat
+
     for message in st.session_state.chat_history:
 
         with st.chat_message(message["role"]):
@@ -982,6 +1022,7 @@ elif st.session_state.navigation == "Ask AI":
             if message["role"] == "assistant":
 
                 if message.get("model"):
+
                     st.caption(
                         f"Gemini Model: {message['model']}"
                     )
@@ -994,6 +1035,7 @@ elif st.session_state.navigation == "Ask AI":
                             st.write(f"• {source}")
 
     # Question input
+
     pending_question = st.session_state.pop(
         "pending_question", None
     )
@@ -1009,7 +1051,6 @@ elif st.session_state.navigation == "Ask AI":
 
         question = question.strip()
 
-        # Add user message
         st.session_state.chat_history.append({
             "role": "user",
             "content": question
@@ -1018,7 +1059,6 @@ elif st.session_state.navigation == "Ask AI":
         with st.chat_message("user"):
             st.markdown(question)
 
-        # Generate AI response
         with st.chat_message("assistant"):
 
             with st.spinner(
@@ -1037,6 +1077,7 @@ elif st.session_state.navigation == "Ask AI":
                     st.markdown(answer)
 
                     if used_model:
+
                         st.caption(
                             f"Gemini Model: {used_model}"
                         )
@@ -1078,6 +1119,7 @@ elif st.session_state.navigation == "Ask AI":
             "🗑️ Clear Chat History",
             key="clear_chat"
         ):
+
             st.session_state.chat_history = []
             st.rerun()
 
@@ -1206,6 +1248,7 @@ elif st.session_state.navigation == "About":
     tech_col1, tech_col2 = st.columns(2)
 
     with tech_col1:
+
         st.markdown("""
         - **Python** — Programming language
         - **Streamlit** — User interface
@@ -1213,6 +1256,7 @@ elif st.session_state.navigation == "About":
         """)
 
     with tech_col2:
+
         st.markdown("""
         - **ChromaDB** — Vector database
         - **Gemini Embeddings** — Text embeddings
@@ -1233,4 +1277,3 @@ st.markdown("""
     Designed for smarter learning 📘
 </div>
 """, unsafe_allow_html=True)
-
